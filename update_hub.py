@@ -839,7 +839,7 @@ WARSZTAT_ITEMS = [
 ROWER_ITEMS = [
     ("cisnienie-gravel-35c", "Ciśnienie startowe w oponach gravelowych 35c (35-622)", "2.6 – 3.4 bar (dętka)", "Tubeless: 2.2 – 2.9 bar (32–42 PSI)", "Wartości startowe dla masy całkowitej zestawu (kolarz + rower + ekwipunek) w przedziale 80–105 kg. Na tylne koło daj o ok. 0.2 bara więcej niż na przednie.", "opony"),
     ("cisnienie-gravel-38c", "Ciśnienie startowe w oponach gravelowych 38c (38-622)", "2.4 – 3.1 bar (dętka)", "Tubeless: 2.0 – 2.7 bar (29–39 PSI)", "Punkt wyjścia do dalszego dostrojenia w terenie dla masy całkowitej zestawu 80–105 kg.", "opony"),
-    ("cisnienie-gravel-40c", "Ciśnienie startowe w oponach gravelowych 40c (40-622)", "2.2 – 2.9 bar (dętka)", "Tubeless: 1.8 – 2.5 bar (26–36 PSI)", "Dla masy całkowitej zestawu (kolarz + rower + ekwipunek) ok. 100–115 kg na trasę mieszaną (50% asfalt, 50% szuter) dobrym punktem startowym z dętką jest ok. 2.5 bar przód i 2.7 bar tył.", "opony"),
+    ("cisnienie-gravel-40c", "Ciśnienie startowe w oponach gravelowych 40c (40-622)", "2.2 – 2.9 bar (dętka)", "Tubeless: 1.8 – 2.5 bar (26–36 PSI)", "Dla masy całkowitej zestawu (kolarz + rower + ekwipunek) ok. 80–90 kg na trasę mieszaną (50% asfalt, 50% szuter) dobrym punktem startowym z dętką jest ok. 2.5 bar przód i 2.7 bar tył.", "opony"),
     ("cisnienie-gravel-42c", "Ciśnienie startowe w oponach gravelowych 42c (42-622)", "2.0 – 2.7 bar (dętka)", "Tubeless: 1.7 – 2.3 bar (25–33 PSI)", "Zbyt wysokie ciśnienie na szutrze zwiększa opory toczenia i zmęczenie, ponieważ opona odbija się od nierówności zamiast je tłumić.", "opony"),
     ("cisnienie-gravel-45c", "Ciśnienie startowe w oponach gravelowych 45c (45-622)", "1.8 – 2.5 bar (dętka)", "Tubeless: 1.5 – 2.1 bar (22–30 PSI)", "Przy bikepackingu z pełnym obciążeniem (masa całkowita zestawu >115 kg) podnieś ciśnienie w tylnym kole o 0.3–0.4 bara, pilnując limitu na boku opony.", "opony"),
     ("cisnienie-gravel-50c-monstercross", "Ciśnienie startowe w oponach 50c / 29×2.0 (50-622)", "1.6 – 2.2 bar (dętka)", "Tubeless: 1.3 – 1.9 bar (19–28 PSI)", "Na obręczach o szerokości wewnętrznej 23–25 mm opona 50 mm stabilnie pracuje na niskim ciśnieniu na leśnych korzeniach i piachu.", "opony"),
@@ -1346,6 +1346,101 @@ N_ROW = len(ROWER_ITEMS)
 N_LIST = len(LISTY_ITEMS)
 N_ALL = N_KUCH + N_WARS + N_ROW + N_LIST
 SUBW = Counter(x[5] for x in WARSZTAT_ITEMS)
+
+# --- Ciśnienie w oponach: jeden model dla kalkulatora i tabel na podstronach ---
+# Ciśnienie TYŁ z dętką [bar] dla masy całkowitej zestawu 90 kg (kolarz + rower + ekwipunek),
+# skalibrowane do typowych zaleceń producentów (szosa 25 mm ok. 90 PSI, gravel 40 mm ok. 37–41 PSI,
+# 50 mm ok. 27–30 PSI, MTB 2.4" ok. 21–23 PSI). Tubeless: -10%. Przód: -8%.
+# Masa: p ~ (0,3 + 0,7 * masa/90), czyli ok. 1–2 PSI na każde 4,5 kg (10 lb).
+TYRE_P90 = [(25, 6.4), (28, 5.5), (32, 4.6), (35, 3.3), (38, 3.0), (40, 2.85), (42, 2.65),
+            (45, 2.4), (50, 2.05), (54, 1.95), (57, 1.8), (61, 1.6)]
+TYRE_WIDTH = {
+    "cisnienie-gravel-35c": (35, "gravel"), "cisnienie-gravel-38c": (38, "gravel"),
+    "cisnienie-gravel-40c": (40, "gravel"), "cisnienie-gravel-42c": (42, "gravel"),
+    "cisnienie-gravel-45c": (45, "gravel"), "cisnienie-gravel-50c-monstercross": (50, "gravel"),
+    "cisnienie-szosa-25c": (25, "szosa"), "cisnienie-szosa-28c": (28, "szosa"),
+    "cisnienie-szosa-32c-road-plus": (32, "szosa"),
+    "cisnienie-mtb-29x2-1": (54, "mtb"), "cisnienie-mtb-29x2-25": (57, "mtb"),
+    "cisnienie-mtb-29x2-4": (61, "mtb"), "cisnienie-mtb-27-5x2-1": (54, "mtb"),
+}
+TYRE_MASSES = [60, 70, 80, 90, 100, 110, 120]
+
+def _p90(width):
+    pts = TYRE_P90
+    if width <= pts[0][0]:
+        return pts[0][1]
+    for (w1, p1), (w2, p2) in zip(pts, pts[1:]):
+        if width <= w2:
+            return p1 + (p2 - p1) * (width - w1) / (w2 - w1)
+    return pts[-1][1]
+
+def tyre_pressure(width, mass, tubeless=False):
+    rear = _p90(width) * (0.3 + 0.7 * mass / 90) * (0.9 if tubeless else 1.0)
+    front = rear * 0.92
+    return max(1.0, front), max(1.1, rear)
+
+TYRE_TYPE_TIP = {
+    "pl": {
+        "gravel": "Na luźnym szutrze i korzeniach zejdź o 0,1–0,2 bar, na asfalcie możesz dodać tyle samo. Szeroka obręcz (wewn. 24–25 mm) pozwala jechać niżej bez „pływania” opony.",
+        "szosa": "Na gładkim asfalcie trzymaj się środka tabeli, na dziurawych drogach zejdź o 0,2–0,3 bar – niższe ciśnienie na nierównościach zwykle nie spowalnia, a poprawia przyczepność i komfort.",
+        "mtb": "Na technicznych zjazdach i przy agresywnej jeździe dodaj 0,1 bar z tyłu, żeby nie dobijać obręczy. Z wkładkami (np. CushCore) można zejść o kolejne 0,1–0,2 bar.",
+    },
+    "en": {
+        "gravel": "On loose gravel and roots drop 0.1–0.2 bar; on tarmac you can add the same. A wide rim (24–25 mm internal) lets you run lower without the tyre squirming.",
+        "szosa": "On smooth tarmac stay in the middle of the chart; on broken roads drop 0.2–0.3 bar – lower pressure on rough surfaces usually isn't slower and improves grip and comfort.",
+        "mtb": "On technical descents and aggressive riding add 0.1 bar at the rear to avoid rim strikes. With inserts (e.g. CushCore) you can go another 0.1–0.2 bar lower.",
+    },
+}
+
+def tyre_section(slug, lang):
+    """Unikalna treść podstrony ciśnienia: zdanie startowe + tabela wg masy + wskazówka dla typu opony."""
+    width, kind = TYRE_WIDTH[slug]
+    pl = lang == "pl"
+    fmt = (lambda x: f"{x:.1f}".replace(".", ",")) if pl else (lambda x: f"{x:.1f}")
+    psi = lambda x: f"{x * 14.5038:.0f}"
+    f90, r90 = tyre_pressure(width, 90)
+    tf90, tr90 = tyre_pressure(width, 90, True)
+    road = width <= 32
+    rows = ""
+    for m in TYRE_MASSES:
+        f, r = tyre_pressure(width, m)
+        tf, tr = tyre_pressure(width, m, True)
+        hl = ' style="background:var(--soft);"' if m == 90 else ""
+        rows += (f"<tr{hl}><td><strong>{m} kg</strong></td><td>{fmt(f)} / {fmt(r)}</td>"
+                 f"<td>{fmt(tf)} / {fmt(tr)}</td><td>{psi(f)} / {psi(r)}</td></tr>")
+    if pl:
+        intro = (f"Dla opony o szerokości {width} mm i masy zestawu 90 kg punkt startowy to ok. "
+                 f"<strong>{fmt(f90)} bar z przodu i {fmt(r90)} bar z tyłu</strong> na dętce "
+                 f"({fmt(tf90)} / {fmt(tr90)} bar tubeless). Tabela niżej pokazuje, jak zmienia się to z masą.")
+        head = ("<h2>📊 Ciśnienie według masy zestawu</h2>"
+                "<p style=\"font-size:0.9rem;\">Masa zestawu = kolarz + rower + ekwipunek. Wartości przód / tył w barach, "
+                "orientacyjnie – dostrój po pierwszej jeździe.</p>")
+        th = "<tr><th>Masa zestawu</th><th>Dętka (bar)</th><th>Tubeless (bar)</th><th>Dętka (PSI)</th></tr>"
+        notes = []
+        if road:
+            notes.append("Obręcze hookless: nigdy powyżej 5,0 bar, niezależnie od tabeli.")
+        notes.append("Wynik dla dowolnej masy policzysz w <a href=\"/rower/\" style=\"color:var(--accent);\">kalkulatorze ciśnienia</a>.")
+        tip_h = "🛞 Jak dostroić"
+    else:
+        intro = (f"For a {width} mm tyre and a 90 kg total system weight the starting point is about "
+                 f"<strong>{fmt(f90)} bar front and {fmt(r90)} bar rear</strong> with inner tubes "
+                 f"({fmt(tf90)} / {fmt(tr90)} bar tubeless). The chart below shows how it changes with weight.")
+        head = ("<h2>📊 Pressure by total system weight</h2>"
+                "<p style=\"font-size:0.9rem;\">System weight = rider + bike + gear. Front / rear in bar, "
+                "a starting point – fine-tune after the first ride.</p>")
+        th = "<tr><th>System weight</th><th>Inner tube (bar)</th><th>Tubeless (bar)</th><th>Inner tube (PSI)</th></tr>"
+        notes = []
+        if road:
+            notes.append("Hookless rims: never above 5.0 bar, whatever the chart says.")
+        notes.append("Get a result for any weight in the <a href=\"/en/cycling/\" style=\"color:var(--accent);\">pressure calculator</a>.")
+        tip_h = "🛞 How to fine-tune"
+    table = (f'{head}<div class="table-wrap"><table>{th}{rows}</table></div>'
+             f'<p style="font-size:0.85rem;">{" ".join(notes)}</p>'
+             f'<h2>{tip_h}</h2><div class="info-box"><p>{TYRE_TYPE_TIP[lang][kind]}</p></div>')
+    return intro, table
+
+TYRE_JS_TABLE = "[" + ",".join(f"[{w},{p}]" for w, p in TYRE_P90) + "]"
+
 SUBR = Counter(x[5] for x in ROWER_ITEMS)
 KUCH_POZ = f"{N_KUCH} {pl_plural(N_KUCH, 'pozycja', 'pozycje', 'pozycji')}"
 WARS_POZ = f"{N_WARS} {pl_plural(N_WARS, 'pozycja', 'pozycje', 'pozycji')}"
@@ -2207,18 +2302,22 @@ for slug, title, val1, val2, tip, sub_cat in ROWER_ITEMS:
     elif "momenty" in slug:
         extra_alert = """<div class="alert-box"><strong>🔧 Ważne:</strong> Przykładowe wartości nie zastępują instrukcji konkretnego komponentu. Przed dokręceniem sprawdź oznaczenie momentu nadrukowane bezpośrednio na mostku, kierownicy lub sztycy.</div>"""
 
+    intro_txt, tyre_html = "Orientacyjne zestawienie parametrów dla rowerów gravelowych, MTB i szosowych – sprawdź zakres i warunki poniżej.", ""
+    if slug in TYRE_WIDTH:
+        intro_txt, tyre_html = tyre_section(slug, "pl")
     related_html = related_table(
         [(f"/rower/{x[0]}.html", x[1], x[2]) for x in ROWER_ITEMS if x[5] == sub_cat],
         f"/{rel_url}", f"Wszystkie pozycje: {SUB_LABELS_R.get(sub_cat, 'Rower')}", "Pozycja", "Wartość")
     body = f"""
     <div class="breadcrumbs"><a href="/">Start</a> » <a href="/rower/">Rower</a> » {title}</div>
     <h1>{title}</h1>
-    <p>Orientacyjne zestawienie parametrów dla rowerów gravelowych, MTB i szosowych – sprawdź zakres i warunki poniżej.</p>
+    <p>{intro_txt}</p>
     {extra_alert}
     <div class="param-box">
         <div class="param-item"><div class="label">Punkt startowy / Parametr</div><div class="val">{val1}</div></div>
         <div class="param-item"><div class="label">Wariant / Szczegóły</div><div class="val" style="font-size:1.35rem;">{val2}</div></div>
     </div>
+    {tyre_html}
     <h2>🚲 Wskazówka serwisowa i warunki</h2>
     <div class="info-box"><p>{tip}</p></div>
     {related_html}
@@ -2586,7 +2685,7 @@ ROWER_INDEX = f"""
         <div class="param-item"><div class="label">Przód (Startowe)</div><div class="val" id="pFront">2.5 bar</div></div>
         <div class="param-item"><div class="label">Tył (Startowe)</div><div class="val" id="pRear">2.7 bar</div></div>
     </div>
-    <p style="font-size:0.82rem; margin-top:0.5rem; margin-bottom:0;"><strong>Metoda i limity:</strong> Kalkulator przyjmuje rozkład masy ok. 46% przód / 54% tył oraz współczynnik objętości opony. Dla systemu Hookless automatycznie wymusza górny limit bezpieczeństwa <strong>5.0 bar (72.5 PSI)</strong>. Zawsze sprawdź dopuszczalne ciśnienie na ściance opony i obręczy.</p>
+    <p style="font-size:0.82rem; margin-top:0.5rem; margin-bottom:0;"><strong>Metoda i limity:</strong> Model skalibrowany do typowych zaleceń producentów opon i kół: przód ok. 8% niżej niż tył, tubeless ok. 10% niżej niż dętka. Te same wartości są w tabelach na podstronach ciśnienia. Dla systemu Hookless automatycznie wymusza górny limit bezpieczeństwa <strong>5.0 bar (72.5 PSI)</strong>. Zawsze sprawdź dopuszczalne ciśnienie na ściance opony i obręczy.</p>
 </div>
 
 <h2>Wszystkie ściągi i tabele rowerowe</h2>
@@ -2621,12 +2720,16 @@ function calcPressure() {{
     const isTl = setup.startsWith('tubeless');
     const isHookless = (setup === 'tubeless_hookless');
 
-    let base = (w / (width * 1.48));
-    if (width <= 32) base *= 1.95;
-    if (isTl) base *= 0.88;
-
-    let front = Math.max(1.1, (base * 0.94));
-    let rear = Math.max(1.2, (base * 1.03));
+    // ten sam model co tabele na podstronach (TYRE_P90 w update_hub.py)
+    const T = {TYRE_JS_TABLE};
+    let p90 = T[T.length - 1][1];
+    if (width <= T[0][0]) p90 = T[0][1];
+    else for (let i = 1; i < T.length; i++) {{
+        if (width <= T[i][0]) {{ p90 = T[i-1][1] + (T[i][1] - T[i-1][1]) * (width - T[i-1][0]) / (T[i][0] - T[i-1][0]); break; }}
+    }}
+    let rear = p90 * (0.3 + 0.7 * w / 90) * (isTl ? 0.9 : 1);
+    let front = Math.max(1.0, rear * 0.92);
+    rear = Math.max(1.1, rear);
 
     if (isHookless) {{
         if (width < 28) {{
@@ -2984,18 +3087,22 @@ for slug, title_pl, val1_pl, val2_pl, tip_pl, sub_cat in ROWER_ITEMS:
         extra_alert = """<div class="alert-box alert-danger"><strong>⚠️ Safety limits (hookless rims and tyres):</strong> these are <strong>starting pressures to fine-tune</strong>, calculated for the <strong>total system weight (rider + bike + gear)</strong>. Never exceed the maximum printed on the tyre sidewall or the rim limit. For hookless rims the absolute maximum is usually <strong>5.0 bar (72.5 PSI)</strong>!</div>"""
     elif "momenty" in slug:
         extra_alert = """<div class="alert-box"><strong>🔧 Important:</strong> typical values do not replace the instructions for your specific component. Before tightening, check the torque marking printed on the stem, handlebar or seatpost.</div>"""
+    intro_txt, tyre_html = "Reference values for gravel, MTB and road bikes – check the range and conditions below.", ""
+    if slug in TYRE_WIDTH:
+        intro_txt, tyre_html = tyre_section(slug, "en")
     related_html = related_table(
         [(f"/en/cycling/{CYCLING_EN[x[0]][0]}.html", CYCLING_EN[x[0]][1], CYCLING_EN[x[0]][2]) for x in ROWER_ITEMS if x[5] == sub_cat and x[0] in CYCLING_EN],
         f"/{rel_url}", f"All items: {SUB_LABELS_R_EN.get(sub_cat, 'Cycling')}", "Item", "Value")
     body = f"""
     <div class="breadcrumbs"><a href="/en/">Home</a> » <a href="/en/cycling/">Cycling</a> » {title}</div>
     <h1>{title}</h1>
-    <p>Reference values for gravel, MTB and road bikes – check the range and conditions below.</p>
+    <p>{intro_txt}</p>
     {extra_alert}
     <div class="param-box">
         <div class="param-item"><div class="label">Starting point / value</div><div class="val">{val1}</div></div>
         <div class="param-item"><div class="label">Variant / details</div><div class="val" style="font-size:1.35rem;">{val2}</div></div>
     </div>
+    {tyre_html}
     <h2>🚲 Service tip and conditions</h2>
     <div class="info-box"><p>{tip}</p></div>
     {related_html}
@@ -3102,7 +3209,7 @@ CYCLING_INDEX_EN = f"""
         <div class="param-item"><div class="label">Front (starting)</div><div class="val" id="pFront">2.5 bar</div></div>
         <div class="param-item"><div class="label">Rear (starting)</div><div class="val" id="pRear">2.7 bar</div></div>
     </div>
-    <p style="font-size:0.82rem; margin-top:0.5rem; margin-bottom:0;"><strong>Method and limits:</strong> the calculator assumes a weight split of about 46% front / 54% rear and a tyre-volume factor. For hookless rims it automatically caps the result at <strong>5.0 bar (72.5 PSI)</strong>. Always check the allowed pressure on the tyre sidewall and the rim.</p>
+    <p style="font-size:0.82rem; margin-top:0.5rem; margin-bottom:0;"><strong>Method and limits:</strong> the model is calibrated to typical tyre and wheel makers' recommendations: front about 8% lower than rear, tubeless about 10% lower than inner tubes. The same values are in the charts on each tyre-pressure page. For hookless rims it automatically caps the result at <strong>5.0 bar (72.5 PSI)</strong>. Always check the allowed pressure on the tyre sidewall and the rim.</p>
 </div>
 
 <h2>All cycling tables and tips</h2>
@@ -3134,12 +3241,16 @@ function calcPressure() {{
     const isTl = setup.startsWith('tubeless');
     const isHookless = (setup === 'tubeless_hookless');
 
-    let base = (w / (width * 1.48));
-    if (width <= 32) base *= 1.95;
-    if (isTl) base *= 0.88;
-
-    let front = Math.max(1.1, (base * 0.94));
-    let rear = Math.max(1.2, (base * 1.03));
+    // ten sam model co tabele na podstronach (TYRE_P90 w update_hub.py)
+    const T = {TYRE_JS_TABLE};
+    let p90 = T[T.length - 1][1];
+    if (width <= T[0][0]) p90 = T[0][1];
+    else for (let i = 1; i < T.length; i++) {{
+        if (width <= T[i][0]) {{ p90 = T[i-1][1] + (T[i][1] - T[i-1][1]) * (width - T[i-1][0]) / (T[i][0] - T[i-1][0]); break; }}
+    }}
+    let rear = p90 * (0.3 + 0.7 * w / 90) * (isTl ? 0.9 : 1);
+    let front = Math.max(1.0, rear * 0.92);
+    rear = Math.max(1.1, rear);
 
     if (isHookless) {{
         if (width < 28) {{
