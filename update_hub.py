@@ -3736,6 +3736,7 @@ save_file("sitemap.xml", SITEMAP_XML)
 ROBOTS_TXT = f"""# Wyszukiwarki i asystenci AI (cytują stronę i podają link) - mile widziani
 User-agent: *
 Allow: /
+Disallow: /hit
 
 # Boty zbierające treści wyłącznie do trenowania modeli AI
 User-agent: GPTBot
