@@ -1342,7 +1342,7 @@ PAINT_HTML, MORTAR_HTML, CALC_JS = _split_calc(PAINT_AND_MORTAR_WIDGET)
 # Liczniki liczone automatycznie z danych (nie wpisuj liczb ręcznie)
 N_KUCH = len(KUCHNIA_ITEMS) + 2           # + przelicznik piekarnik -> Airfryer i miar kuchennych
 N_WARS = len(WARSZTAT_ITEMS) + 5          # + kalkulatory: farba, zaprawa, płytki, panele, mieszanka 2T
-N_ROW = len(ROWER_ITEMS)
+N_ROW = len(ROWER_ITEMS) + 1  # + przelicznik ETRTO
 N_LIST = len(LISTY_ITEMS)
 N_ALL = N_KUCH + N_WARS + N_ROW + N_LIST
 SUBW = Counter(x[5] for x in WARSZTAT_ITEMS)
@@ -1420,6 +1420,7 @@ def tyre_section(slug, lang):
         if road:
             notes.append("Obręcze hookless: nigdy powyżej 5,0 bar, niezależnie od tabeli.")
         notes.append("Wynik dla dowolnej masy policzysz w <a href=\"/rower/\" style=\"color:var(--accent);\">kalkulatorze ciśnienia</a>.")
+        notes.append("Nie wiesz, jaki masz rozmiar? <a href=\"/rower/przelicznik-rozmiaru-opon-etrto.html\" style=\"color:var(--accent);\">Przelicznik ETRTO</a>.")
         tip_h = "🛞 Jak dostroić"
     else:
         intro = (f"For a {width} mm tyre and a 90 kg total system weight the starting point is about "
@@ -1433,6 +1434,7 @@ def tyre_section(slug, lang):
         if road:
             notes.append("Hookless rims: never above 5.0 bar, whatever the chart says.")
         notes.append("Get a result for any weight in the <a href=\"/en/cycling/\" style=\"color:var(--accent);\">pressure calculator</a>.")
+        notes.append("Not sure of your size? <a href=\"/en/cycling/tyre-size-converter-etrto.html\" style=\"color:var(--accent);\">ETRTO converter</a>.")
         tip_h = "🛞 How to fine-tune"
     table = (f'{head}<div class="table-wrap"><table>{th}{rows}</table></div>'
              f'<p style="font-size:0.85rem;">{" ".join(notes)}</p>'
@@ -1440,6 +1442,251 @@ def tyre_section(slug, lang):
     return intro, table
 
 TYRE_JS_TABLE = "[" + ",".join(f"[{w},{p}]" for w, p in TYRE_P90) + "]"
+
+
+# 8b. Przelicznik rozmiarów opon ETRTO (PL i EN)
+# Średnice osadzenia stopki (BSD, mm) wg ISO 5775 / ETRTO
+ETRTO_BSD = [
+    # bsd, nazwy, zastosowanie PL, zastosowanie EN
+    (622, '28" · 29" · 700c', "szosa, gravel, trekking, MTB 29", "road, gravel, touring, 29er MTB"),
+    (635, '28×1½ (700B)', "stare rowery holenderskie i transportowe", "old Dutch and roadster bikes"),
+    (630, '27" (27×1¼)', "stare szosówki do lat 80.", "old road bikes up to the 1980s"),
+    (584, '27,5" · 650b · 26×1½', "MTB 27,5, gravel 650b, część miejskich", "27.5 MTB, 650b gravel, some city bikes"),
+    (571, '650c · 26×1', "małe szosówki i triathlon", "small road and triathlon bikes"),
+    (590, '26×1⅜ (650A)', "stare rowery miejskie (np. Ukraina, Wigry)", "old city bikes"),
+    (559, '26" (26×1.50–2.60)', "starsze MTB, fatbike 26", "older MTB, 26 fat bikes"),
+    (540, '24×1⅜', "wózki inwalidzkie, stare dziecięce", "wheelchairs, old kids' bikes"),
+    (507, '24"', "MTB dziecięce 24", "24 kids' MTB"),
+    (451, '20×1⅛ · 20×1⅜', "BMX race, niektóre składaki", "BMX race, some folding bikes"),
+    (406, '20"', "BMX, składaki, dziecięce 20", "BMX, folding, 20 kids' bikes"),
+    (349, '16×1⅜', "Brompton i podobne składaki", "Brompton and similar folders"),
+    (305, '16"', "rowery dziecięce 16", "16 kids' bikes"),
+    (203, '12" / 12½"', "rowerki dziecięce, biegówki", "kids' and balance bikes"),
+]
+# szerokość w calach (zapis dziesiętny) -> ETRTO mm, wg tabel producentów opon
+ETRTO_INCH_W = [(1.00, 25), (1.10, 28), (1.25, 32), (1.35, 35), (1.40, 37), (1.50, 40), (1.60, 42),
+                (1.75, 47), (1.90, 50), (1.95, 50), (2.00, 50), (2.10, 54), (2.20, 55), (2.25, 57),
+                (2.30, 58), (2.35, 60), (2.40, 62), (2.50, 64), (2.60, 65), (2.80, 70), (3.00, 75)]
+# średnica calowa w zapisie dziesiętnym -> BSD
+ETRTO_DEC_DIAM = {"29": 622, "28": 622, "27.5": 584, "26": 559, "24": 507, "20": 406, "16": 305, "12": 203, "12.5": 203}
+# zapis ułamkowy -> ETRTO (sprawdzone pary z norm/tabel producentów)
+ETRTO_FRAC = {
+    "28x1 5/8x1 3/8": "37-622", "28x1 5/8x1 1/4": "32-622", "28x1 5/8x1 1/8": "28-622",
+    "28x1 3/8": "37-622", "28x1 1/2": "40-635", "27x1 1/4": "32-630", "27x1 1/8": "28-630",
+    "26x1 3/8": "37-590", "26x1 1/2": "40-584", "26x1 1/4": "32-597", "24x1 3/8": "37-540",
+    "20x1 3/8": "37-451", "20x1 1/8": "28-451", "16x1 3/8": "35-349",
+}
+# strony ciśnienia dla rozmiarów, które mamy
+ETRTO_PRESSURE = {
+    (25, 622): "cisnienie-szosa-25c", (28, 622): "cisnienie-szosa-28c", (32, 622): "cisnienie-szosa-32c-road-plus",
+    (35, 622): "cisnienie-gravel-35c", (38, 622): "cisnienie-gravel-38c", (40, 622): "cisnienie-gravel-40c",
+    (42, 622): "cisnienie-gravel-42c", (45, 622): "cisnienie-gravel-45c", (50, 622): "cisnienie-gravel-50c-monstercross",
+    (54, 622): "cisnienie-mtb-29x2-1", (57, 622): "cisnienie-mtb-29x2-25", (61, 622): "cisnienie-mtb-29x2-4",
+    (62, 622): "cisnienie-mtb-29x2-4", (54, 584): "cisnienie-mtb-27-5x2-1",
+}
+
+
+def etrto_widget(lang):
+    pl = lang == "pl"
+    data = {
+        "bsd": {str(b): [n, (u if pl else ue)] for b, n, u, ue in ETRTO_BSD},
+        "inch": ETRTO_INCH_W, "dec": ETRTO_DEC_DIAM, "frac": ETRTO_FRAC,
+        "press": {f"{w}-{b}": (f"/rower/{s}.html" if pl else f"/en/cycling/{CYCLING_EN[s][0]}.html")
+                  for (w, b), s in ETRTO_PRESSURE.items() if pl or s in CYCLING_EN},
+    }
+    L = {
+        "pl": dict(
+                   b_h2="🔁 Wszystkie oznaczenia dla szerokości", b_d="Średnica koła:", b_w="Szerokość opony:", b_mm="mm", b_in="cale",
+                   n_etrto="ETRTO / ISO", n_dec="Cale (dziesiętnie)", n_fr="Francuski", n_frac="Ułamkowy (stary)",
+                  h2="🛞 Masz już rozmiar? Rozpoznaj zapis", lab="Wpisz rozmiar z boku opony (dowolny zapis):",
+                   ph="np. 40-622, 700x38c, 29x2.25, 26x1 3/8", bad="Nie rozpoznano zapisu. Spróbuj np. 40-622, 700x35c, 27.5x2.1 albo 28x1 5/8x1 3/8.",
+                   etrto="ETRTO / ISO", inch="Szerokość w calach", diam="Średnica (nazwy)", use="Typowo", fr="Zapis francuski",
+                   same="Pasuje każda opona z tą samą drugą liczbą ETRTO ({b}). Szerokość możesz zmienić w granicach, na które pozwala obręcz i rama.",
+                   press="Ciśnienie dla tego rozmiaru →", rim_h2="📏 Jaka szerokość opony do obręczy?",
+                   rim_lab="Szerokość wewnętrzna obręczy (mm):", rim_res="Typowy zakres opon: {a}–{b} mm ({ai}–{bi}\")",
+                   rim_note="Reguła orientacyjna (ok. 1,4–2,4 × szerokość wewnętrzna). Dokładny zakres podaje producent obręczy – przy obręczach hookless sprawdź też minimalną szerokość opony.",
+                   warn559="Uwaga: „26 cali” to kilka różnych obręczy. 26×2.1 (559), 26×1⅜ (590) i 26×1½ (584) nie są zamienne!",
+                   warn622="28\", 29\" i 700c to ta sama obręcz 622 – różnią się tylko szerokością opony.",
+                   warn584="27,5\", 650b i 26×1½ to ta sama obręcz 584.",
+                   dec=","),
+        "en": dict(
+                   b_h2="🔁 Every size label for a width", b_d="Wheel diameter:", b_w="Tyre width:", b_mm="mm", b_in="inches",
+                   n_etrto="ETRTO / ISO", n_dec="Inch (decimal)", n_fr="French", n_frac="Fractional (old)",
+                  h2="🛞 Already have a size? Decode it", lab="Enter the size from the tyre sidewall (any format):",
+                   ph="e.g. 40-622, 700x38c, 29x2.25, 26x1 3/8", bad="Format not recognised. Try e.g. 40-622, 700x35c, 27.5x2.1 or 28x1 5/8x1 3/8.",
+                   etrto="ETRTO / ISO", inch="Width in inches", diam="Diameter (names)", use="Typically", fr="French size",
+                   same="Any tyre with the same second ETRTO number ({b}) fits. You can change the width within what the rim and frame allow.",
+                   press="Pressure for this size →", rim_h2="📏 Which tyre width for my rim?",
+                   rim_lab="Inner rim width (mm):", rim_res="Typical tyre range: {a}–{b} mm ({ai}–{bi}\")",
+                   rim_note="Rule of thumb (about 1.4–2.4 × inner width). The exact range comes from the rim maker – on hookless rims also check the minimum tyre width.",
+                   warn559="Careful: \"26 inch\" covers several different rims. 26×2.1 (559), 26×1⅜ (590) and 26×1½ (584) are not interchangeable!",
+                   warn622="28\", 29\" and 700c are the same 622 rim – only the tyre width differs.",
+                   warn584="27.5\", 650b and 26×1½ are the same 584 rim.",
+                   dec="."),
+    }[lang]
+    import json as _json
+    js_data = _json.dumps(data, ensure_ascii=False)
+    js_L = _json.dumps(L, ensure_ascii=False)
+    return f"""
+<div class="timer-box" style="text-align:left;">
+    <h2 style="margin-top:0;">{L['b_h2']}</h2>
+    <label for="bdD">{L['b_d']}</label>
+    <select id="bdD" onchange="buildTyre()">{''.join(f'<option value="{b}"{" selected" if b == 622 else ""}>{b} – {n}</option>' for b, n, _u, _ue in ETRTO_BSD)}</select>
+    <label for="bdW">{L['b_w']}</label>
+    <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+        <input type="text" inputmode="decimal" id="bdW" value="40" oninput="buildTyre()" style="max-width:8rem; margin:0;">
+        <select id="bdU" onchange="buildTyre()" style="max-width:8rem; margin:0;"><option value="mm">{L['b_mm']}</option><option value="in">{L['b_in']}</option></select>
+    </div>
+    <div class="table-wrap" style="margin-top:0.75rem;"><table id="bdT" aria-live="polite"></table></div>
+    <p style="margin:0.25rem 0 0;"><a id="bdPress" href="#" style="display:none; color:var(--accent); font-weight:700;">{L['press']}</a></p>
+</div>
+<div class="timer-box" style="text-align:left;">
+    <h2 style="margin-top:0;">{L['h2']}</h2>
+    <label for="tyIn">{L['lab']}</label>
+    <input type="text" id="tyIn" value="700x38c" placeholder="{L['ph']}" oninput="calcTyre()" autocomplete="off">
+    <div id="tyBad" class="alert-box" style="display:none; margin-top:0.75rem;">{L['bad']}</div>
+    <div id="tyRes" class="param-box" style="margin-top:0.75rem;" aria-live="polite">
+        <div class="param-item"><div class="label">{L['etrto']}</div><div class="val" id="tyE">38-622</div></div>
+        <div class="param-item"><div class="label">{L['inch']}</div><div class="val" id="tyI">1.50"</div></div>
+        <div class="param-item"><div class="label">{L['diam']}</div><div class="val" id="tyD" style="font-size:1.1rem;">28" · 29" · 700c</div><div id="tyU" style="font-size:0.85rem; color:var(--muted);"></div></div>
+    </div>
+    <p id="tyNote" style="font-size:0.9rem; margin-bottom:0.25rem;"></p>
+    <p id="tyWarn" style="font-size:0.9rem; font-weight:700; margin:0.25rem 0;"></p>
+    <p style="margin:0.25rem 0 0;"><a id="tyPress" href="#" style="display:none; color:var(--accent); font-weight:700;">{L['press']}</a></p>
+</div>
+<div class="timer-box" style="text-align:left;">
+    <h2 style="margin-top:0;">{L['rim_h2']}</h2>
+    <label for="rimIn">{L['rim_lab']}</label>
+    <input type="text" inputmode="decimal" id="rimIn" value="21" oninput="calcRim()" style="max-width:10rem;">
+    <div class="param-box" style="margin-top:0.75rem;" aria-live="polite"><div class="param-item"><div class="val" id="rimRes" style="font-size:1.25rem;"></div></div></div>
+    <p style="font-size:0.85rem; margin-bottom:0;">{L['rim_note']}</p>
+</div>
+<script>
+const TY = {js_data};
+const TYL = {js_L};
+function tyInchFromMm(mm) {{
+    let best = null;
+    TY.inch.forEach(function (p) {{ if (p[1] === mm && (best === null || Math.abs(p[0] * 25.4 - mm) < Math.abs(best * 25.4 - mm))) best = p[0]; }});
+    return best !== null ? best : Math.round(mm / 25.4 * 100) / 100;
+}}
+function tyMmFromInch(inch) {{
+    for (const p of TY.inch) if (Math.abs(p[0] - inch) < 0.001) return p[1];
+    return Math.round(inch * 25.4);
+}}
+function tyParse(raw) {{
+    let s = raw.toLowerCase().replace(/[×*]/g, 'x').replace(/,/g, '.').replace(/\\s+/g, ' ').trim();
+    s = s.replace(/½/g, ' 1/2').replace(/⅜/g, ' 3/8').replace(/⅛/g, ' 1/8').replace(/¼/g, ' 1/4').replace(/⅝/g, ' 5/8').replace(/¾/g, ' 3/4');
+    s = s.replace(/(\\d)\\s+(\\d\\/\\d)/g, '$1 $2').replace(/\\s*x\\s*/g, 'x').replace(/\\s+/g, ' ');
+    let m;
+    if ((m = s.match(/(\\d{{2,3}})\\s*[-–]\\s*(\\d{{3}})/))) return [+m[1], +m[2]];
+    if ((m = s.match(/(\\d{{3}})\\s*[-–]\\s*(\\d{{2,3}})/)) && TY.bsd[m[1]]) return [+m[2], +m[1]];
+    const fk = s.replace(/c$/, '').replace(/"/g, '');
+    for (const k in TY.frac) if (fk.indexOf(k) === 0) {{ const e = TY.frac[k].split('-'); return [+e[0], +e[1]]; }}
+    if ((m = s.match(/(700|650)([abc])x(\\d{{2}})/))) m = [m[0], m[1], m[3], m[2]];
+    else m = s.match(/(700|650)x?(\\d{{2}})\\s*([abc])?/);
+    if (m) {{
+        const letter = m[3] || (m[1] === '700' ? 'c' : 'b');
+        const map = {{ '700c': 622, '700b': 635, '700a': 642, '650c': 571, '650b': 584, '650a': 590 }};
+        const b = map[m[1] + letter]; if (b) return [+m[2], b];
+    }}
+    if ((m = s.match(/(\\d{{2}}(?:\\.5)?)"?x(\\d(?:\\.\\d{{1,2}})?)\\b/)) && TY.dec[m[1]]) return [tyMmFromInch(parseFloat(m[2])), TY.dec[m[1]]];
+    return null;
+}}
+function calcTyre() {{
+    const r = tyParse(document.getElementById('tyIn').value);
+    const bad = document.getElementById('tyBad'), res = document.getElementById('tyRes');
+    if (!r || r[0] < 12 || r[0] > 130) {{ bad.style.display = 'block'; res.style.opacity = 0.35; return; }}
+    bad.style.display = 'none'; res.style.opacity = 1;
+    const w = r[0], b = r[1], info = TY.bsd[String(b)];
+    document.getElementById('tyE').textContent = w + '-' + b;
+    document.getElementById('tyI').textContent = tyInchFromMm(w).toFixed(2).replace('.', TYL.dec) + '"';
+    document.getElementById('tyD').textContent = info ? info[0] : b + ' mm';
+    document.getElementById('tyU').textContent = info ? info[1] : '';
+    document.getElementById('tyNote').textContent = TYL.same.replace('{{b}}', b);
+    let warn = '';
+    if (b === 559 || b === 590 || b === 584 && /26/.test(document.getElementById('tyIn').value)) warn = TYL.warn559;
+    else if (b === 622) warn = TYL.warn622;
+    else if (b === 584) warn = TYL.warn584;
+    document.getElementById('tyWarn').textContent = warn;
+    const pl = document.getElementById('tyPress'), url = TY.press[w + '-' + b];
+    if (url) {{ pl.href = url; pl.style.display = 'inline'; }} else pl.style.display = 'none';
+}}
+function calcRim() {{
+    const v = parseFloat((document.getElementById('rimIn').value || '').replace(',', '.'));
+    const el = document.getElementById('rimRes');
+    if (!(v >= 10 && v <= 100)) {{ el.textContent = '–'; return; }}
+    const a = Math.round(v * 1.4), b = Math.round(v * 2.4);
+    el.textContent = TYL.rim_res.replace('{{a}}', a).replace('{{b}}', b)
+        .replace('{{ai}}', (a / 25.4).toFixed(2).replace('.', TYL.dec)).replace('{{bi}}', (b / 25.4).toFixed(2).replace('.', TYL.dec));
+}}
+function buildTyre() {{
+    const b = parseInt(document.getElementById('bdD').value, 10);
+    const raw = parseFloat((document.getElementById('bdW').value || '').replace(',', '.'));
+    const t = document.getElementById('bdT'), pl = document.getElementById('bdPress');
+    if (!(raw > 0)) {{ t.innerHTML = ''; pl.style.display = 'none'; return; }}
+    const w = document.getElementById('bdU').value === 'in' ? tyMmFromInch(raw) : Math.round(raw);
+    const inch = tyInchFromMm(w).toFixed(2), inchL = inch.replace('.', TYL.dec);
+    const rows = [[TYL.n_etrto, w + '-' + b]];
+    const dec = {{ 622: ['28', '29'], 584: ['27.5'], 559: ['26'], 507: ['24'], 406: ['20'], 305: ['16'], 203: ['12½'] }}[b];
+    if (dec) rows.push([TYL.n_dec, dec.map(function (d) {{ return d.replace('.', TYL.dec) + '×' + inchL; }}).join(' · ')]);
+    const fr = {{ 622: '700×' + w + 'c', 635: '700×' + w + 'B', 584: '650×' + w + 'b', 571: '650×' + w + 'c', 590: '650×' + w + 'A' }}[b];
+    if (fr) rows.push([TYL.n_fr, fr]);
+    const fracs = Object.keys(TY.frac).filter(function (k) {{ return TY.frac[k] === w + '-' + b; }});
+    if (fracs.length) rows.push([TYL.n_frac, fracs.map(function (k) {{ return k.replace(/x/g, '×'); }}).join(' · ')]);
+    const info = TY.bsd[String(b)];
+    if (info) rows.push([TYL.use, info[1]]);
+    t.innerHTML = '';
+    rows.forEach(function (r) {{
+        const tr = document.createElement('tr'), a = document.createElement('td'), c = document.createElement('td');
+        a.textContent = r[0]; c.textContent = r[1]; c.style.fontWeight = '700'; tr.appendChild(a); tr.appendChild(c); t.appendChild(tr);
+    }});
+    const url = TY.press[w + '-' + b];
+    if (url) {{ pl.href = url; pl.style.display = 'inline'; }} else pl.style.display = 'none';
+}}
+calcTyre(); calcRim(); buildTyre();
+</script>
+"""
+
+
+def etrto_table(lang):
+    pl = lang == "pl"
+    head = ("<tr><th>ETRTO (BSD)</th><th>Nazwy potoczne</th><th>Zastosowanie</th></tr>" if pl
+            else "<tr><th>ETRTO (BSD)</th><th>Common names</th><th>Used on</th></tr>")
+    rows = "".join(f"<tr><td><strong>{b}</strong></td><td>{n}</td><td>{u if pl else ue}</td></tr>" for b, n, u, ue in ETRTO_BSD)
+    head2 = ("<tr><th>Cale (zapis dziesiętny)</th><th>ETRTO szerokość</th></tr>" if pl
+             else "<tr><th>Inches (decimal)</th><th>ETRTO width</th></tr>")
+    rows2 = ""
+    for i, mm in ETRTO_INCH_W:
+        iv = f"{i:.2f}".replace(".", ",") if pl else f"{i:.2f}"
+        rows2 += f"<tr><td>{iv}\"</td><td>{mm} mm</td></tr>"
+    frac_rows = "".join(f"<tr><td>{k.replace('x', '×')}</td><td>{v}</td></tr>" for k, v in ETRTO_FRAC.items())
+    head3 = ("<tr><th>Zapis ułamkowy</th><th>ETRTO</th></tr>" if pl else "<tr><th>Fractional size</th><th>ETRTO</th></tr>")
+    t = lambda h, r: f'<div class="table-wrap"><table>{h}{r}</table></div>'
+    if pl:
+        return (f"<h2>Średnice obręczy: ETRTO i nazwy potoczne</h2>{t(head, rows)}"
+                f"<h2>Szerokość opony: cale → milimetry</h2><p>Producenci zaokrąglają: 2.10\" to 54 mm, a nie 53,3 mm. Tabela podaje zapis z boku opony.</p>{t(head2, rows2)}"
+                f"<h2>Stary zapis ułamkowy</h2><p>Ułamki i ułamki dziesiętne to <strong>różne rozmiary</strong>: 26×1.50 to 40-559, a 26×1½ to 40-584.</p>{t(head3, frac_rows)}")
+    return (f"<h2>Rim diameters: ETRTO and common names</h2>{t(head, rows)}"
+            f"<h2>Tyre width: inches → millimetres</h2><p>Makers round: 2.10\" is 54 mm, not 53.3 mm. The chart shows what is printed on the sidewall.</p>{t(head2, rows2)}"
+            f"<h2>Old fractional sizes</h2><p>Fractions and decimals are <strong>different sizes</strong>: 26×1.50 is 40-559, but 26×1½ is 40-584.</p>{t(head3, frac_rows)}")
+
+
+ETRTO_EXPLAIN = {
+    "pl": """<h2>Czym jest ETRTO?</h2>
+<p><strong>ETRTO</strong> (European Tyre and Rim Technical Organisation) to standard oznaczania opon i obręczy, przyjęty też jako norma <strong>ISO 5775</strong>. Zapis <strong>40-622</strong> oznacza oponę o szerokości <strong>40 mm</strong> na obręcz o średnicy osadzenia stopki <strong>622 mm</strong>. To jedyne oznaczenie, które jest jednoznaczne – druga liczba mówi, czy opona pasuje do obręczy.</p>
+<ul>
+<li><strong>Zapis calowy</strong> (np. 29×2.25) podaje przybliżoną średnicę zewnętrzną koła i szerokość w calach. Ta sama obręcz 622 nazywa się „28 cali” w trekkingu i „29 cali” w MTB.</li>
+<li><strong>Zapis francuski</strong> (np. 700×38c) to historyczna średnica zewnętrzna w mm i litera wariantu (a, b, c). 700c = 622, 650b = 584.</li>
+<li>Pierwsza liczba ETRTO (szerokość) może się różnić od rzeczywistej o kilka mm – zależy od szerokości obręczy.</li>
+</ul>""",
+    "en": """<h2>What is ETRTO?</h2>
+<p><strong>ETRTO</strong> (European Tyre and Rim Technical Organisation) is the tyre and rim sizing standard also adopted as <strong>ISO 5775</strong>. <strong>40-622</strong> means a <strong>40 mm</strong> wide tyre for a rim with a <strong>622 mm</strong> bead seat diameter. It is the only unambiguous size – the second number tells you whether a tyre fits the rim.</p>
+<ul>
+<li><strong>Inch sizes</strong> (e.g. 29×2.25) give an approximate outer diameter and width in inches. The same 622 rim is called "28 inch" on touring bikes and "29 inch" on MTBs.</li>
+<li><strong>French sizes</strong> (e.g. 700×38c) are a historical outer diameter in mm plus a variant letter (a, b, c). 700c = 622, 650b = 584.</li>
+<li>The first ETRTO number (width) can differ from the real width by a few mm, depending on rim width.</li>
+</ul>""",
+}
 
 SUBR = Counter(x[5] for x in ROWER_ITEMS)
 KUCH_POZ = f"{N_KUCH} {pl_plural(N_KUCH, 'pozycja', 'pozycje', 'pozycji')}"
@@ -1456,7 +1703,7 @@ from content_en import WORKSHOP_EN, CYCLING_EN, CALC_EN, KITCHEN_EN, LISTS_EN
 assert set(WORKSHOP_EN) <= {x[0] for x in WARSZTAT_ITEMS}, "content_en: nieznany slug warsztatu"
 assert set(CYCLING_EN) <= {x[0] for x in ROWER_ITEMS}, "content_en: nieznany slug rowerowy"
 N_WARS_EN = len(WORKSHOP_EN) + len(CALC_EN) + 3
-N_ROW_EN = len(CYCLING_EN)
+N_ROW_EN = len(CYCLING_EN) + 1  # + ETRTO converter
 assert set(KITCHEN_EN) <= {x[0] for x in KUCHNIA_ITEMS}, "content_en: nieznany slug kuchni"
 assert set(LISTS_EN) <= {x[0] for x in LISTY_ITEMS}, "content_en: nieznany slug listy"
 N_KUCH_EN = len(KITCHEN_EN) + 2
@@ -1472,6 +1719,7 @@ _pair("rower/", "en/cycling/")
 _pair("warsztat/kalkulator-plytek-fugi-kleju.html", "en/workshop/tile-grout-adhesive-calculator.html")
 _pair("warsztat/kalkulator-paneli-podlogowych.html", "en/workshop/laminate-flooring-calculator.html")
 _pair("warsztat/kalkulator-mieszanki-paliwowej-2t.html", "en/workshop/2-stroke-fuel-mix-calculator.html")
+_pair("rower/przelicznik-rozmiaru-opon-etrto.html", "en/cycling/tyre-size-converter-etrto.html")
 _pair("kuchnia/", "en/kitchen/")
 _pair("kuchnia/przelicznik-piekarnik-airfryer.html", "en/kitchen/oven-to-air-fryer-converter.html")
 _pair("kuchnia/przelicznik-miar-kuchennych.html", "en/kitchen/cups-to-grams-converter.html")
@@ -2325,6 +2573,19 @@ for slug, title, val1, val2, tip, sub_cat in ROWER_ITEMS:
     """
     save_file(rel_url, wrap_html(title, f"{title} – punkt startowy ({val1}), limity bezpieczeństwa i wskazówki serwisowe.", body, rel_url))
 
+etrto_rel = "rower/przelicznik-rozmiaru-opon-etrto.html"
+all_urls.append(f"{DOMAIN}/{etrto_rel}")
+rower_cards.insert(0, f'<a href="/{etrto_rel}" class="card" data-sub="opony"><span class="badge">🛞 Opony i Mleczko</span><h3>Przelicznik rozmiaru opon ETRTO: cale, 700c, 622</h3><p class="card-val">40-622 = 700×40c = 28×1.50  |  szerokość opony do obręczy</p></a>')
+save_file(etrto_rel, wrap_html("Przelicznik rozmiaru opon ETRTO: 28, 29, 700c, 27,5 – co pasuje?", "Przelicz rozmiar opony rowerowej: ETRTO (np. 40-622), cale (29×2.25, 28×1 5/8×1 3/8) i zapis francuski (700×38c). Czym jest ETRTO, jakie opony pasują do obręczy i jaka szerokość do felgi.", f"""
+<div class="breadcrumbs"><a href="/">Start</a> » <a href="/rower/">Rower</a> » Przelicznik ETRTO</div>
+<h1>Przelicznik rozmiaru opon rowerowych ETRTO</h1>
+<p>Wpisz rozmiar z boku opony w dowolnym zapisie – przelicznik pokaże oznaczenie ETRTO, szerokość w calach i to, do jakich obręczy pasuje. 28", 29" i 700c to ta sama obręcz 622.</p>
+{etrto_widget("pl")}
+{ETRTO_EXPLAIN["pl"]}
+{etrto_table("pl")}
+<p style="margin-top:1.5rem;"><a href="/rower/" class="btn">← Wróć do kalkulatora i tabel rowerowych</a></p>
+""", etrto_rel))
+
 wosk_cross_card = '<a href="/warsztat/wosk-do-lancucha-proporcje-parafina-ptfe.html" class="card" data-sub="serwis"><span class="badge">🔧 Montaż i Napęd</span><h3>Domowy wosk do łańcucha rowerowego: Proporcje i temperatura</h3><p class="card-val">500 g parafiny + 5 g PTFE  |  Kąpiel: 75–85°C</p></a>'
 
 # 9. Generowanie 12 interaktywnych podstron w dziale Listy i Niezbędniki (/listy/)
@@ -2691,7 +2952,7 @@ ROWER_INDEX = f"""
 <h2>Wszystkie ściągi i tabele rowerowe</h2>
 <div class="filter-bar" role="group" aria-label="Filtr podkategorii rowerowych">
     <button class="filter-btn active" onclick="setSub('all', this)">Wszystkie ({N_ROW + 1})</button>
-    <button class="filter-btn" onclick="setSub('opony', this)">🛞 Opony i Mleczko ({SUBR['opony']})</button>
+    <button class="filter-btn" onclick="setSub('opony', this)">🛞 Opony i Mleczko ({SUBR['opony'] + 1})</button>
     <button class="filter-btn" onclick="setSub('serwis', this)">🔧 Montaż i Napęd ({SUBR['serwis'] + 1})</button>
     <button class="filter-btn" onclick="setSub('dopasowanie', this)">📐 Dopasowanie i Trening ({SUBR['dopasowanie']})</button>
 </div>
@@ -3110,6 +3371,19 @@ for slug, title_pl, val1_pl, val2_pl, tip_pl, sub_cat in ROWER_ITEMS:
     """
     save_file(rel_url, wrap_html(title, f"{title} – starting point ({val1}), safety limits and service tips.", body, rel_url, lang="en"))
 
+etrto_rel_en = "en/cycling/tyre-size-converter-etrto.html"
+all_urls.append(f"{DOMAIN}/{etrto_rel_en}")
+cycling_cards_en.insert(0, f'<a href="/{etrto_rel_en}" class="card" data-sub="opony"><span class="badge">🛞 Tyres &amp; sealant</span><h3>ETRTO Tyre Size Converter: inches, 700c, 622</h3><p class="card-val">40-622 = 700×40c = 28×1.50  |  tyre width for your rim</p></a>')
+save_file(etrto_rel_en, wrap_html("ETRTO Tyre Size Converter: 28, 29, 700c, 27.5 – What Fits?", "Convert bicycle tyre sizes: ETRTO (e.g. 40-622), inches (29×2.25, 28×1 5/8×1 3/8) and French (700×38c). What ETRTO means, which tyres fit your rim and what width suits it.", f"""
+<div class="breadcrumbs"><a href="/en/">Home</a> » <a href="/en/cycling/">Cycling</a> » ETRTO converter</div>
+<h1>ETRTO Bicycle Tyre Size Converter</h1>
+<p>Type the size from the tyre sidewall in any format – the converter shows the ETRTO size, the width in inches and which rims it fits. 28", 29" and 700c are the same 622 rim.</p>
+{etrto_widget("en")}
+{ETRTO_EXPLAIN["en"]}
+{etrto_table("en")}
+<p style="margin-top:1.5rem;"><a href="/en/cycling/" class="btn">← Back to the calculator and cycling tables</a></p>
+""", etrto_rel_en, lang="en"))
+
 wax_en = WORKSHOP_EN.get("wosk-do-lancucha-proporcje-parafina-ptfe")
 wax_cross_card_en = ""
 if wax_en:
@@ -3175,7 +3449,7 @@ save_file("en/workshop/index.html", wrap_html("Workshop Tables: Paint & Concrete
 
 cycling_filters_en = [f"""<button class="filter-btn active" onclick="setSub('all', this)">All ({N_ROW_EN + (1 if wax_cross_card_en else 0)})</button>"""]
 for _sub, _label in SUB_LABELS_R_EN.items():
-    _n = SUBR_EN.get(_sub, 0) + (1 if (_sub == "serwis" and wax_cross_card_en) else 0)
+    _n = SUBR_EN.get(_sub, 0) + (1 if (_sub == "serwis" and wax_cross_card_en) else 0) + (1 if _sub == "opony" else 0)
     if _n:
         cycling_filters_en.append(f"""<button class="filter-btn" onclick="setSub('{_sub}', this)">{_label} ({_n})</button>""")
 
