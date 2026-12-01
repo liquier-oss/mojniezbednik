@@ -1453,7 +1453,7 @@ ETRTO_BSD = [
     (630, '27" (27×1¼)', "stare szosówki do lat 80.", "old road bikes up to the 1980s"),
     (584, '27,5" · 650b · 26×1½', "MTB 27,5, gravel 650b, część miejskich", "27.5 MTB, 650b gravel, some city bikes"),
     (571, '650c · 26×1', "małe szosówki i triathlon", "small road and triathlon bikes"),
-    (590, '26×1⅜ (650A)', "stare rowery miejskie, Ukraina, Wigry", "old city bikes"),
+    (590, '26×1⅜ (650A)', "stare rowery miejskie (np. Ukraina, Wigry)", "old city bikes"),
     (559, '26" (26×1.50–2.60)', "starsze MTB, fatbike 26", "older MTB, 26 fat bikes"),
     (540, '24×1⅜', "wózki inwalidzkie, stare dziecięce", "wheelchairs, old kids' bikes"),
     (507, '24"', "MTB dziecięce 24", "24 kids' MTB"),
@@ -1495,7 +1495,10 @@ def etrto_widget(lang):
                   for (w, b), s in ETRTO_PRESSURE.items() if pl or s in CYCLING_EN},
     }
     L = {
-        "pl": dict(h2="🛞 Przelicznik rozmiaru opony", lab="Wpisz rozmiar z boku opony (dowolny zapis):",
+        "pl": dict(
+                   b_h2="🔁 Wszystkie oznaczenia dla szerokości", b_d="Średnica koła:", b_w="Szerokość opony:", b_mm="mm", b_in="cale",
+                   n_etrto="ETRTO / ISO", n_dec="Cale (dziesiętnie)", n_fr="Francuski", n_frac="Ułamkowy (stary)",
+                  h2="🛞 Masz już rozmiar? Rozpoznaj zapis", lab="Wpisz rozmiar z boku opony (dowolny zapis):",
                    ph="np. 40-622, 700x38c, 29x2.25, 26x1 3/8", bad="Nie rozpoznano zapisu. Spróbuj np. 40-622, 700x35c, 27.5x2.1 albo 28x1 5/8x1 3/8.",
                    etrto="ETRTO / ISO", inch="Szerokość w calach", diam="Średnica (nazwy)", use="Typowo", fr="Zapis francuski",
                    same="Pasuje każda opona z tą samą drugą liczbą ETRTO ({b}). Szerokość możesz zmienić w granicach, na które pozwala obręcz i rama.",
@@ -1506,7 +1509,10 @@ def etrto_widget(lang):
                    warn622="28\", 29\" i 700c to ta sama obręcz 622 – różnią się tylko szerokością opony.",
                    warn584="27,5\", 650b i 26×1½ to ta sama obręcz 584.",
                    dec=","),
-        "en": dict(h2="🛞 Tyre size converter", lab="Enter the size from the tyre sidewall (any format):",
+        "en": dict(
+                   b_h2="🔁 Every size label for a width", b_d="Wheel diameter:", b_w="Tyre width:", b_mm="mm", b_in="inches",
+                   n_etrto="ETRTO / ISO", n_dec="Inch (decimal)", n_fr="French", n_frac="Fractional (old)",
+                  h2="🛞 Already have a size? Decode it", lab="Enter the size from the tyre sidewall (any format):",
                    ph="e.g. 40-622, 700x38c, 29x2.25, 26x1 3/8", bad="Format not recognised. Try e.g. 40-622, 700x35c, 27.5x2.1 or 28x1 5/8x1 3/8.",
                    etrto="ETRTO / ISO", inch="Width in inches", diam="Diameter (names)", use="Typically", fr="French size",
                    same="Any tyre with the same second ETRTO number ({b}) fits. You can change the width within what the rim and frame allow.",
@@ -1522,6 +1528,18 @@ def etrto_widget(lang):
     js_data = _json.dumps(data, ensure_ascii=False)
     js_L = _json.dumps(L, ensure_ascii=False)
     return f"""
+<div class="timer-box" style="text-align:left;">
+    <h2 style="margin-top:0;">{L['b_h2']}</h2>
+    <label for="bdD">{L['b_d']}</label>
+    <select id="bdD" onchange="buildTyre()">{''.join(f'<option value="{b}"{" selected" if b == 622 else ""}>{b} – {n}</option>' for b, n, _u, _ue in ETRTO_BSD)}</select>
+    <label for="bdW">{L['b_w']}</label>
+    <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+        <input type="text" inputmode="decimal" id="bdW" value="40" oninput="buildTyre()" style="max-width:8rem; margin:0;">
+        <select id="bdU" onchange="buildTyre()" style="max-width:8rem; margin:0;"><option value="mm">{L['b_mm']}</option><option value="in">{L['b_in']}</option></select>
+    </div>
+    <div class="table-wrap" style="margin-top:0.75rem;"><table id="bdT" aria-live="polite"></table></div>
+    <p style="margin:0.25rem 0 0;"><a id="bdPress" href="#" style="display:none; color:var(--accent); font-weight:700;">{L['press']}</a></p>
+</div>
 <div class="timer-box" style="text-align:left;">
     <h2 style="margin-top:0;">{L['h2']}</h2>
     <label for="tyIn">{L['lab']}</label>
@@ -1601,7 +1619,31 @@ function calcRim() {{
     el.textContent = TYL.rim_res.replace('{{a}}', a).replace('{{b}}', b)
         .replace('{{ai}}', (a / 25.4).toFixed(2).replace('.', TYL.dec)).replace('{{bi}}', (b / 25.4).toFixed(2).replace('.', TYL.dec));
 }}
-calcTyre(); calcRim();
+function buildTyre() {{
+    const b = parseInt(document.getElementById('bdD').value, 10);
+    const raw = parseFloat((document.getElementById('bdW').value || '').replace(',', '.'));
+    const t = document.getElementById('bdT'), pl = document.getElementById('bdPress');
+    if (!(raw > 0)) {{ t.innerHTML = ''; pl.style.display = 'none'; return; }}
+    const w = document.getElementById('bdU').value === 'in' ? tyMmFromInch(raw) : Math.round(raw);
+    const inch = tyInchFromMm(w).toFixed(2), inchL = inch.replace('.', TYL.dec);
+    const rows = [[TYL.n_etrto, w + '-' + b]];
+    const dec = {{ 622: ['28', '29'], 584: ['27.5'], 559: ['26'], 507: ['24'], 406: ['20'], 305: ['16'], 203: ['12½'] }}[b];
+    if (dec) rows.push([TYL.n_dec, dec.map(function (d) {{ return d.replace('.', TYL.dec) + '×' + inchL; }}).join(' · ')]);
+    const fr = {{ 622: '700×' + w + 'c', 635: '700×' + w + 'B', 584: '650×' + w + 'b', 571: '650×' + w + 'c', 590: '650×' + w + 'A' }}[b];
+    if (fr) rows.push([TYL.n_fr, fr]);
+    const fracs = Object.keys(TY.frac).filter(function (k) {{ return TY.frac[k] === w + '-' + b; }});
+    if (fracs.length) rows.push([TYL.n_frac, fracs.map(function (k) {{ return k.replace(/x/g, '×'); }}).join(' · ')]);
+    const info = TY.bsd[String(b)];
+    if (info) rows.push([TYL.use, info[1]]);
+    t.innerHTML = '';
+    rows.forEach(function (r) {{
+        const tr = document.createElement('tr'), a = document.createElement('td'), c = document.createElement('td');
+        a.textContent = r[0]; c.textContent = r[1]; c.style.fontWeight = '700'; tr.appendChild(a); tr.appendChild(c); t.appendChild(tr);
+    }});
+    const url = TY.press[w + '-' + b];
+    if (url) {{ pl.href = url; pl.style.display = 'inline'; }} else pl.style.display = 'none';
+}}
+calcTyre(); calcRim(); buildTyre();
 </script>
 """
 
